@@ -1,0 +1,1 @@
+"""SFT ve hizalama eğitimi."""

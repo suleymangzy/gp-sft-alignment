@@ -1,0 +1,22 @@
+# Colab GPU ortamı (A100/L4)
+torch
+transformers
+datasets
+accelerate
+peft
+trl
+bitsandbytes
+sentence-transformers
+scikit-learn
+deap
+scipy
+matplotlib
+seaborn
+pyyaml
+python-dotenv
+openai
+tqdm
+pyarrow
+pandas
+numpy
+nbformat

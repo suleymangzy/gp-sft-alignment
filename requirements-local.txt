@@ -1,0 +1,17 @@
+# Yerel PyCharm .venv (Python 3.11): hafif geliştirme paketleri, GPU kütüphanesi yok
+pyyaml
+python-dotenv
+datasets
+pyarrow
+pandas
+numpy
+scipy
+scikit-learn
+deap
+matplotlib
+seaborn
+tqdm
+ipykernel
+jupyter
+pytest
+ruff

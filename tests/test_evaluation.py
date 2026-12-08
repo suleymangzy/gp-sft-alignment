@@ -1,0 +1,112 @@
+"""Tests for evaluation metrics, judge and notebooks."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.evaluation.generation import backbone_of
+from src.evaluation.llm_judge import (
+    PairwiseJudge,
+    compare_models,
+    length_controlled_win_rate,
+    parse_verdict,
+)
+from src.evaluation.metrics import ResourceTracker, mean_response_length
+from src.training.common import aligned_model_name
+from src.training.sft_trainer import select_variant_ids
+
+
+class FakeClient:
+    """Judge that always prefers the longer answer (position independent)."""
+
+    def __init__(self, bias_a: bool = False) -> None:
+        self.calls = 0
+        self.bias_a = bias_a
+
+    def complete(self, system: str, user: str) -> str:
+        self.calls += 1
+        if self.bias_a:
+            return "position bias [[A]]"
+        a = user.split("[The Start of Assistant A's Answer]\n")[1].split("\n[The End")[0]
+        b = user.split("[The Start of Assistant B's Answer]\n")[1].split("\n[The End")[0]
+        return "ok [[A]]" if len(a) > len(b) else "ok [[B]]"
+
+
+def test_parse_verdict() -> None:
+    assert parse_verdict("x [[A]] then [[B]]") == "B"
+    assert parse_verdict("nothing") == "C"
+
+
+def test_judge_position_swap_and_cache(tmp_path: Path) -> None:
+    client = FakeClient()
+    judge = PairwiseJudge(client, tmp_path / "cache.jsonl", max_workers=2)
+    assert judge.judge_pair("q", "long answer", "s")["score_a"] == 1.0
+    assert judge.judge_pair("q", "s", "long answer")["score_a"] == 0.0
+    calls = client.calls
+    judge2 = PairwiseJudge(client, tmp_path / "cache.jsonl")
+    judge2.judge_pair("q", "long answer", "s")
+    assert client.calls == calls  # served from cache
+    biased = PairwiseJudge(FakeClient(bias_a=True))
+    assert biased.judge_pair("q", "x", "y")["score_a"] == 0.5
+
+
+def test_lc_win_rate_removes_length_effect() -> None:
+    rng = np.random.default_rng(0)
+    d = rng.normal(0, 50, 400)
+    wins = (rng.random(400) < 1 / (1 + np.exp(-d / 25))).astype(float)
+    raw = wins.mean() * 100
+    lc = length_controlled_win_rate(wins, d)
+    assert abs(lc - 50) < abs(raw - 50) + 8
+    assert 35 < lc < 65
+    assert length_controlled_win_rate([1, 1, 1, 1], [1, 2, 3, 4]) == 100.0
+
+
+def test_compare_models() -> None:
+    gens_a = [{"id": str(i), "prompt": "p", "response": "long" * 5, "n_tokens": 20} for i in range(6)]
+    gens_b = [{"id": str(i), "prompt": "p", "response": "s", "n_tokens": 1} for i in range(6)]
+    summary, frame = compare_models(PairwiseJudge(FakeClient()), "A", "B", gens_a, gens_b, "x")
+    assert summary["win_rate"] == 100.0 and len(frame) == 6
+
+
+def test_metrics_helpers() -> None:
+    assert mean_response_length([2, 4])["mean"] == 3.0
+    with ResourceTracker() as tracker:
+        pass
+    assert tracker.report()["seconds"] >= 0
+
+
+def test_names() -> None:
+    assert aligned_model_name("GP-Strat1k", "rdpo") == "Model_GP-RDPO"
+    assert backbone_of("Model_IFD-GRPO") == "IFD1k"
+    assert backbone_of("Model_SFT-IFD1k") is None
+
+
+def test_select_variant_ids(tmp_path: Path) -> None:
+    pool = pd.DataFrame({"id": [f"s:{i}" for i in range(20)]})
+    feats = pd.DataFrame({"id": pool["id"], "IFD": np.arange(20.0)})
+    ifd = select_variant_ids("IFD1k", pool, feats, tmp_path, subset_size=3)
+    assert ifd == ["s:19", "s:18", "s:17"]
+    assert len(select_variant_ids("Rand1k", pool, None, tmp_path, subset_size=5)) == 5
+    pd.DataFrame({"id": ["s:1", "s:2"]}).to_parquet(tmp_path / "d_gp_1k.parquet")
+    assert select_variant_ids("GP-Strat1k", pool, None, tmp_path) == ["s:1", "s:2"]
+    with pytest.raises(ValueError):
+        select_variant_ids("nope", pool, None, tmp_path)
+
+
+def test_notebooks_valid() -> None:
+    nbformat = pytest.importorskip("nbformat")
+    files = sorted(Path("notebooks").glob("0*.ipynb"))
+    assert len(files) == 6
+    for file in files:
+        nb = nbformat.read(file, as_version=4)
+        nbformat.validate(nb)
+        sources = "\n".join(c.source for c in nb.cells if c.cell_type == "code")
+        for line in sources.splitlines():
+            if line.startswith(("from src", "import src")):
+                compile(line, str(file), "exec")
+        assert json.loads(file.read_text(encoding="utf-8"))["metadata"]["accelerator"] == "GPU"
