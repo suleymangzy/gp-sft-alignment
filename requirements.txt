@@ -1,4 +1,4 @@
-# Colab GPU ortamı (A100/L4)
+﻿# GPU bağımlılıkları (torch için CUDA index: bkz. README)
 torch
 transformers
 datasets

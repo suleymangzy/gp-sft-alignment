@@ -5,7 +5,7 @@ from src.utils.config_loader import REPO_ROOT, ConfigLoader
 
 def test_default_config_has_expected_sections():
     config = ConfigLoader(environment="local")
-    assert config.get("models", "proxy_model") == "Qwen/Qwen2.5-0.5B-Base"
+    assert config.get("models", "proxy_model") == "Qwen/Qwen2.5-0.5B"
     assert config.get("preprocessing", "num_clusters") == 20
     assert config.get("gp", "val_samples") == 250
     assert config.data_root == REPO_ROOT / "Datasets"

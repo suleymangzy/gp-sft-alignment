@@ -24,8 +24,8 @@ def find_project_root(start: str | Path | None = None) -> Path:
     if (drive / "configs" / "config.yaml").exists():
         return drive
     raise FileNotFoundError(
-        "configs/config.yaml bulunamadı; projeyi Drive'a kopyalayın veya "
-        "COLAB_DRIVE_ROOT değişkenini ayarlayın."
+        "configs/config.yaml bulunamadı; projeyi Colab VM'ine (zip/git) aktarın veya "
+        "COLAB_DRIVE_ROOT değişkenini proje yoluna ayarlayın."
     )
 
 

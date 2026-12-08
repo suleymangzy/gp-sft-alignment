@@ -1,4 +1,4 @@
-"""Six data-quality features computed with ``Qwen/Qwen2.5-0.5B-Base``.
+"""Six data-quality features computed with ``Qwen/Qwen2.5-0.5B``.
 
 Features (in :data:`FEATURE_NAMES` order):
 
@@ -72,7 +72,7 @@ class FeatureExtractor:
 
     def __init__(
         self,
-        model_name: str = "Qwen/Qwen2.5-0.5B-Base",
+        model_name: str = "Qwen/Qwen2.5-0.5B",
         device: str | None = None,
         batch_size: int = 8,
         max_prompt_tokens: int = 512,

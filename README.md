@@ -1,4 +1,4 @@
-# GP-SFT Alignment
+﻿# GP-SFT Alignment
 
 **Genetik Programlama Destekli Tabakalı SFT Veri Seçimi ve Çift Ölçekli Deneysel Hizalama Mimarisi** başlıklı yüksek lisans araştırma projesinin Python kod tabanı.
 
@@ -7,9 +7,9 @@
 | Aşama | Açıklama | Model |
 |---|---|---|
 | Ön işleme | Gömme + K-Means (M=20), 6 öznitelik (L_x, L_y, PPL, IFD, H_y, D_div), %1–%99 kırpma, min-max | `BAAI/bge-small-en-v1.5` |
-| GP evrimi | Veri seçim skoru fonksiyonu evrimi (DEAP); proxy mikro-SFT ile çok sadakatli değerlendirme | `Qwen/Qwen2.5-0.5B-Base` |
-| Hedef SFT | 4-bit QLoRA, 5 model: Full, Rand1k, IFD1k, GP-Top1k, GP-Strat1k | `Qwen/Qwen2.5-3B-Base` |
-| Hizalama | GRPO ve DPO / R-DPO (uzunluk cezalı) | ödül: `Ray2333/GRM-Llama3-8B-rewardmodel-ft` |
+| GP evrimi | Veri seçim skoru fonksiyonu evrimi (DEAP); proxy mikro-SFT ile çok sadakatli değerlendirme | `Qwen/Qwen2.5-0.5B` |
+| Hedef SFT | 4-bit QLoRA, 5 model: Full, Rand1k, IFD1k, GP-Top1k, GP-Strat1k | `Qwen/Qwen2.5-3B` |
+| Hizalama | GRPO ve DPO / R-DPO (uzunluk cezalı) | ödül: `Ray2333/GRM-gemma2-2B-rewardmodel-ft` |
 | Değerlendirme | Kayıp eğrileri, uzunluk, D_KL, GPT-4o LC Win-Rate | — |
 
 ```
@@ -32,7 +32,7 @@ Copy-Item .env.example .env   # anahtarları doldurun
 python -m pytest -q
 ```
 
-PyCharm: *Settings → Project → Python Interpreter* ile `.venv` seçin. GPU bağımlılıkları (`requirements.txt`) yalnızca Colab'da kurulur.
+PyCharm: *Settings → Project → Python Interpreter* ile `.venv` seçin. CUDA'lı torch ve GPU paketleri için aşağıdaki *Yerel GPU* bölümüne bakın.
 
 ## Veri Setleri
 
@@ -51,7 +51,7 @@ Split adı dosya adından çıkarılır (`train_sft-00000-of-00001.parquet` → 
 from src.utils.config_loader import ConfigLoader
 from src.utils.data_loader import build_candidate_pool, load_val_test_splits
 
-cfg = ConfigLoader()                      # yerel / Colab otomatik algılanır
+cfg = ConfigLoader()                      # yerel ortam otomatik algılanır
 pool = build_candidate_pool(cfg)          # id, source, category, prompt, response
 d_val, d_test = load_val_test_splits(cfg) # no_robots test: 250 tabakalı doğrulama + ayrık test
 ```
@@ -70,7 +70,7 @@ raw, norm, paths = run_feature_pipeline(
 
 Öznitelikler: `L_x, L_y, PPL, IFD, H_y, D_div`. `IFD = CE(y|x)/CE(y)` için koşulsuz `CE(y)`, yanıt üzerinde ayrı bir ileri yayılım gerektirir; bu nedenle örnek başına iki ileri yayılım yapılır. `H_y`, modelin yanıt konumlarındaki ortalama tahmin entropisidir.
 
-Colab External Server'da kernel uzaktadır ve yerel `Datasets/` klasörünü görmez: veriyi Drive'daki proje köküne (`COLAB_DRIVE_ROOT/Datasets`) kopyalayın ya da Hub indirmesine (`allow_hf_download`) bırakın.
+Eksik veri setleri `allow_hf_download` ile Hub'dan `Datasets/` altına indirilir.
 
 ## Genetik Programlama (`src/gp/`)
 
@@ -97,26 +97,38 @@ python -m src.training.grpo_trainer --resume                 # GRPO (donmuş 4-b
 - R-DPO: sigmoid argümanına `-α(|y_w|-|y_l|)` eklenir (`alignment.r_dpo.alpha`).
 - Değerlendirme: `generation.py` (greedy yanıt, uzunluk, token-level D_KL, VRAM/süre) ve `llm_judge.py` (GPT-4o, (A,B)/(B,A) değişimli, Length-Controlled Win-Rate; sadeleştirilmiş AlpacaEval-tarzı lojistik düzeltme). `OPENAI_API_KEY` gerekir.
 
-## Colab External Jupyter Server Bağlantısı
+## Yerel GPU ile Çalıştırma (RTX 4060 Laptop, 8 GB)
 
-1. Colab'da yeni bir notebook açın, **Runtime → Change runtime type** ile GPU (A100/L4) seçin.
-2. Colab'da Jupyter sunucusunu ve tüneli başlatın (ör. `jupyter notebook --no-browser --port 8888` + `cloudflared`/`ngrok`), çıkan token'lı URL'yi kopyalayın.
-3. PyCharm'da notebook'u açın → sağ üstte **Configured Server** → **Managed/Configured Server → Configure Jupyter Server** → *Connect to Jupyter server using URL* alanına URL'yi yapıştırın.
-4. Proje (`src/`, `configs/`) Colab VM'inde bulunmalıdır; Drive'daki `COLAB_DRIVE_ROOT` klasörüne yükleyin ya da `git clone` yapın. Drive bağlanabiliyorsa çıktılar kalıcı olur (kopma sonrası `resume=True`); bağlanamazsa notebook uyarı verip devam eder.
-   ```python
-   from google.colab import drive; drive.mount("/content/drive")
-   %cd /content/drive/MyDrive/gp-sft-alignment
-   !pip install -r requirements.txt
-   ```
-5. `.env` içindeki `COLAB_DRIVE_ROOT`, `HF_TOKEN`, `OPENAI_API_KEY` değerlerini Colab ortamında tanımlayın.
+Tüm eğitim yerelde `.venv` içinde çalışır; Colab/Drive gerekmez. CUDA'lı PyTorch ve GPU paketleri:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cu128
+.\.venv\Scripts\python.exe -m pip install transformers peft accelerate bitsandbytes sentence-transformers openai huggingface_hub
+```
+
+Komut satırından uçtan uca çalıştırma (her adım `--resume` ile kaldığı yerden devam eder):
+
+```powershell
+python -m src.preprocessing.pipeline
+python -m src.gp.evolution --resume
+python -m src.training.sft_trainer --resume
+python -m src.training.dpo_trainer --resume
+python -m src.training.grpo_trainer --resume
+```
+
+8 GB VRAM için `config.yaml`'daki profil: ödül modeli `Ray2333/GRM-gemma2-2B-rewardmodel-ft` (8B yerine; 4-bit), `sft.full_max_samples=5000`, `preprocessing.max_samples_per_source=20000`, DPO/GRPO için `max_steps` sınırı ve küçük mikro-batch'ler. Daha büyük GPU'da bu değerleri `null` / orijinal değerlere (ödül modeli `GRM-Llama3-8B-rewardmodel-ft`) yükseltin.
+
+> Not: Qwen taban modellerinin Hub adları `Qwen/Qwen2.5-0.5B` ve `Qwen/Qwen2.5-3B`'dir (`-Base` soneki yoktur).
+
+Notebook'lar PyCharm'ın yerel Jupyter çekirdeğiyle (`.venv`) açılır; başlangıç hücresi proje kökünü otomatik bulur.
 
 ## Notebook Çalıştırma Sırası
 
-1. `00_colab_setup_check.ipynb` — GPU/VRAM, Drive ve veri yolu doğrulaması
+1. `00_environment_check.ipynb` — GPU/VRAM ve veri yolu doğrulaması
 2. `01_preprocess_features.ipynb` — K-Means (M=20) ve 6 öznitelik matrisi
 3. `02_gp_evolution.ipynb` — GP evrimi, Pareto diz noktası, seçilen 1k setler
 4. `03_sft_comparison_3b.ipynb` — 5 SFT modelinin eğitimi ve kıyaslaması
 5. `04_alignment_grpo_dpo.ipynb` — GRPO vs. DPO/R-DPO
 6. `05_evaluation_and_plots.ipynb` — metrikler, GPT-4o LC Win-Rate, grafikler
 
-> Her notebook `src/` modüllerini içe aktarır, tabloları (`.csv/.json`) ve grafikleri (300 DPI `.png`) `outputs/` altına yazar (Colab'da bu klasör Drive'dadır). Bağlantı koparsa aynı hücreyi yeniden çalıştırın: tamamlanan adımlar atlanır, yarım kalanlar checkpoint'ten (`resume=True`) devam eder.
+> Her notebook `src/` modüllerini içe aktarır, tabloları (`.csv/.json`) ve grafikleri (300 DPI `.png`) `outputs/` altına yazar. Süreç kesilirse aynı hücreyi yeniden çalıştırın: tamamlanan adımlar atlanır, yarım kalanlar checkpoint'ten (`resume=True`) devam eder.

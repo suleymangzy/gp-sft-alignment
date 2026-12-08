@@ -1,4 +1,4 @@
-"""QLoRA SFT of Qwen2.5-3B-Base for the five data-selection variants.
+"""QLoRA SFT of Qwen2.5-3B for the five data-selection variants.
 
 Variants: ``Full`` (whole pool), ``Rand1k``, ``IFD1k`` (top-1k IFD),
 ``GP-Top1k`` (global top-1k of f_GP*) and ``GP-Strat1k`` (20 x 50 stratified).

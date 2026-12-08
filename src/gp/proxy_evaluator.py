@@ -1,6 +1,6 @@
 """Multi-fidelity proxy evaluation of GP candidates with micro-SFT.
 
-The proxy model (Qwen2.5-0.5B-Base) is loaded to the GPU **once**. For every
+The proxy model (Qwen2.5-0.5B) is loaded to the GPU **once**. For every
 candidate the LoRA adapters are re-initialised with a fixed seed
 (:meth:`LoraMicroSFT.reset_lora_parameters`) so that differences in validation
 loss come only from the selected training data, never from the initialisation.

@@ -9,9 +9,9 @@ paths:
   logs: outputs/logs
 
 models:
-  proxy_model: Qwen/Qwen2.5-0.5B-Base
-  target_model: Qwen/Qwen2.5-3B-Base
-  reward_model: Ray2333/GRM-Llama3-8B-rewardmodel-ft
+  proxy_model: Qwen/Qwen2.5-0.5B
+  target_model: Qwen/Qwen2.5-3B
+  reward_model: Ray2333/GRM-gemma2-2B-rewardmodel-ft   # 8 GB VRAM: 8B yerine 2B (aynı GRM ailesi); 8B için GRM-Llama3-8B-rewardmodel-ft
   embedding_model: BAAI/bge-small-en-v1.5
 
 preprocessing:
@@ -21,7 +21,7 @@ preprocessing:
   normalization: minmax
   # Aday havuzu: her kaynaktan SFT split'i (data.datasets.*.sft_split) alınır.
   pool_sources: [alpaca_cleaned, no_robots, ultrafeedback_binarized]
-  max_samples_per_source: null   # null = tamamı; hızlı deneme için tamsayı verin
+  max_samples_per_source: 20000  # 8 GB profili; null = tamamı
   embedding_batch_size: 256
   feature_batch_size: 8
   max_prompt_tokens: 512
@@ -62,10 +62,10 @@ sft:
   lr: 2.0e-4
   models: [Full, Rand1k, IFD1k, GP-Top1k, GP-Strat1k]
   subset_size: 1000                # Rand1k / IFD1k / GP-* boyutu
-  full_max_samples: null           # null = havuzun tamamı; hızlı deneme için tamsayı
+  full_max_samples: 5000           # 8 GB profili (süre); null = havuzun tamamı
   batch_size: 16
-  micro_batch_size: 4
-  max_length: 1024
+  micro_batch_size: 2
+  max_length: 768
   max_prompt_tokens: 512
   warmup_ratio: 0.03
   weight_decay: 0.0
@@ -87,21 +87,21 @@ alignment:
     num_generations: 4
     learning_rate: 5.0e-6
     beta: 0.04
-    max_completion_length: 256
-    prompts_per_step: 4            # adım başına prompt (x num_generations üretim)
-    micro_batch_size: 4
+    max_completion_length: 192
+    prompts_per_step: 2            # adım başına prompt (x num_generations üretim)
+    micro_batch_size: 2
     temperature: 1.0
     top_p: 1.0
-    max_steps: null                # null = 10k prompt / prompts_per_step
+    max_steps: 200                 # 8 GB profili (süre); null = 10k prompt / prompts_per_step
     max_grad_norm: 1.0
   dpo:
     beta: 0.1
     learning_rate: 5.0e-6
     epochs: 1
     batch_size: 16
-    micro_batch_size: 2
-    max_length: 768
-    max_steps: null
+    micro_batch_size: 1
+    max_length: 640
+    max_steps: 150                 # 8 GB profili (süre); null = tüm alt küme
   r_dpo:
     alpha: 0.05                    # R-DPO: -alpha * (|y_w| - |y_l|) uzunluk düzenlileştirmesi
 
@@ -110,7 +110,7 @@ evaluation:
   judge_temperature: 0.0
   judge_max_workers: 8
   num_test_prompts: 250            # no_robots ayrık test setinden
-  generation_batch_size: 8
+  generation_batch_size: 4
   max_new_tokens: 512
   kl_num_prompts: 100
   length_unit: tokens              # LC win-rate için uzunluk birimi
@@ -126,7 +126,7 @@ evaluation:
 data:
   # Tek veri kökü: Datasets/<dir> (yerel kopyalar Git'e eklenmez).
   # Klasör yoksa ve allow_hf_download=true ise yalnızca hf_patterns dosyaları Hub'dan indirilir
-  # (Colab External Server'da veri yerel diskten değil Hub/Drive'dan gelir).
+  # (eksik veri Hub'dan indirilir).
   # GP_SFT_DATA_ROOT ortam değişkeni kökü geçersiz kılar (ör. Drive'daki Datasets).
   root: Datasets
   allow_hf_download: true
@@ -153,3 +153,4 @@ data:
       hf_id: HuggingFaceH4/mt_bench_prompts
       hf_patterns: ["data/*.parquet"]
       sft_split: train
+
