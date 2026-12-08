@@ -12,9 +12,6 @@ __pycache__/
 
 # Veri (klasör iskeleti .gitkeep ile korunur)
 Datasets/
-data/raw/**
-!data/raw/**/
-!data/raw/**/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
 
@@ -31,6 +28,4 @@ outputs/logs/*
 *.pkl
 
 # PyCharm kullanıcı/çalışma alanı dosyaları
-.idea/
-
 .idea/

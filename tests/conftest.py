@@ -28,13 +28,11 @@ def make_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             },
             "gp": {"val_samples": 4, "val_stratify_by": "category"},
             "data": {
-                "raw_dir": str(tmp_path / "raw"),
-                "fallback_root": str(tmp_path / "fallback"),
+                "root": str(tmp_path / "raw"),
                 "allow_hf_download": False,
                 "datasets": {
                     "toy": {
-                        "local_dir": "toy",
-                        "fallback_dir": "toy-fallback",
+                        "dir": "toy",
                         "hf_id": "org/toy",
                         "sft_split": "train_sft",
                         "test_split": "test_sft",

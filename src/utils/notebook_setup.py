@@ -35,7 +35,11 @@ def mount_drive() -> bool:
         return False
     from google.colab import drive  # type: ignore[import-not-found]
 
-    drive.mount("/content/drive")
+    try:
+        drive.mount("/content/drive")
+    except Exception as exc:  # harici sunucuda mount başarısız olabilir
+        print(f"Drive bağlanamadı ({exc}); proje kökü mevcut dizinden bulunacak.")
+        return False
     return True
 
 

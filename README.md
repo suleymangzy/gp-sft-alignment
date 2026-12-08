@@ -14,7 +14,8 @@
 
 ```
 configs/config.yaml   tüm hiperparametreler, yollar, model adları
-data/raw/, data/processed/   ham (opsiyonel) ve işlenmiş veri
+Datasets/             tek ham veri kökü (Git'e eklenmez)
+data/processed/       işlenmiş öznitelik/seçim çıktıları
 src/{utils,preprocessing,gp,training,evaluation}/   kaynak kod
 notebooks/            00–05 çalıştırma notebook'ları
 outputs/              checkpoints, figures, tables, logs
@@ -35,18 +36,14 @@ PyCharm: *Settings → Project → Python Interpreter* ile `.venv` seçin. GPU b
 
 ## Veri Setleri
 
-Veri yolları `configs/config.yaml` içindeki `data` bölümünden tek merkezden okunur. `src/utils/data_loader.py` her veri seti için şu sırayı dener (format otomatik algılanır: `save_to_disk` Arrow, Parquet, JSON/JSONL, CSV):
+Veri yolları `configs/config.yaml` içindeki `data` bölümünden tek merkezden okunur; tek veri kökü `Datasets/` klasörüdür (Git'e eklenmez; `GP_SFT_DATA_ROOT` ile değiştirilebilir). `src/utils/data_loader.py` format otomatik algılar (`save_to_disk` Arrow, Parquet, JSON/JSONL, CSV). Klasör yoksa/boşsa ve `data.allow_hf_download: true` ise yalnızca gerekli dosyalar (`hf_patterns`) Hugging Face Hub'dan `Datasets/<dir>/` altına indirilir; aksi halde açıklayıcı bir `FileNotFoundError` verilir.
 
-1. `data/raw/<local_dir>/` — manuel yerleştirilen veri (`GP_SFT_DATA_ROOT` ile kök değiştirilebilir)
-2. `Datasets/<fallback_dir>/` — projedeki mevcut indirilmiş kopyalar (Git'e eklenmez)
-3. Hugging Face Hub — yalnızca `data.allow_hf_download: true` veya `allow_download=True` ise; indirilen veri `data/raw/<local_dir>/` altına `save_to_disk` ile kaydedilir. Aksi halde açıklayıcı bir `FileNotFoundError` verilir.
-
-| Anahtar | `data/raw/` klasörü | Yedek (`Datasets/`) | SFT split |
-|---|---|---|---|
-| `alpaca_cleaned` | `alpaca_cleaned/` | `yahma-alpaca-cleaned/` | `train` |
-| `no_robots` | `no_robots/` | `HuggingFaceH4-no_robots/` | `train_sft` (test: `test_sft`) |
-| `ultrafeedback_binarized` | `ultrafeedback_binarized/` | `HuggingFaceH4-ultrafeedback_binarized/` | `train_sft` (tercih: `train_prefs`) |
-| `mt_bench_prompts` | `mt_bench_prompts/` | `HuggingFaceH4-mt_bench_prompts/` | `train` |
+| Anahtar | `Datasets/` klasörü | SFT split |
+|---|---|---|
+| `alpaca_cleaned` | `yahma-alpaca-cleaned/` | `train` |
+| `no_robots` | `HuggingFaceH4-no_robots/` | `train_sft` (test: `test_sft`) |
+| `ultrafeedback_binarized` | `HuggingFaceH4-ultrafeedback_binarized/` | `train_sft` (tercih: `train_prefs`) |
+| `mt_bench_prompts` | `HuggingFaceH4-mt_bench_prompts/` | `train` |
 
 Split adı dosya adından çıkarılır (`train_sft-00000-of-00001.parquet` → `train_sft`); öneksiz dosyalar `train` sayılır. Hub'dan inen `train`/`test` adları `*_sft` isteklerine otomatik eşlenir.
 
@@ -73,7 +70,7 @@ raw, norm, paths = run_feature_pipeline(
 
 Öznitelikler: `L_x, L_y, PPL, IFD, H_y, D_div`. `IFD = CE(y|x)/CE(y)` için koşulsuz `CE(y)`, yanıt üzerinde ayrı bir ileri yayılım gerektirir; bu nedenle örnek başına iki ileri yayılım yapılır. `H_y`, modelin yanıt konumlarındaki ortalama tahmin entropisidir.
 
-Colab'da Drive'a yüklenen veri için `data/raw/` altını Drive'daki proje köküne (`COLAB_DRIVE_ROOT`) yerleştirmeniz yeterlidir.
+Colab External Server'da kernel uzaktadır ve yerel `Datasets/` klasörünü görmez: veriyi Drive'daki proje köküne (`COLAB_DRIVE_ROOT/Datasets`) kopyalayın ya da Hub indirmesine (`allow_hf_download`) bırakın.
 
 ## Genetik Programlama (`src/gp/`)
 
@@ -105,7 +102,7 @@ python -m src.training.grpo_trainer --resume                 # GRPO (donmuş 4-b
 1. Colab'da yeni bir notebook açın, **Runtime → Change runtime type** ile GPU (A100/L4) seçin.
 2. Colab'da Jupyter sunucusunu ve tüneli başlatın (ör. `jupyter notebook --no-browser --port 8888` + `cloudflared`/`ngrok`), çıkan token'lı URL'yi kopyalayın.
 3. PyCharm'da notebook'u açın → sağ üstte **Configured Server** → **Managed/Configured Server → Configure Jupyter Server** → *Connect to Jupyter server using URL* alanına URL'yi yapıştırın.
-4. Colab'da Drive'ı bağlayıp projeyi kurun:
+4. Proje (`src/`, `configs/`) Colab VM'inde bulunmalıdır; Drive'daki `COLAB_DRIVE_ROOT` klasörüne yükleyin ya da `git clone` yapın. Drive bağlanabiliyorsa çıktılar kalıcı olur (kopma sonrası `resume=True`); bağlanamazsa notebook uyarı verip devam eder.
    ```python
    from google.colab import drive; drive.mount("/content/drive")
    %cd /content/drive/MyDrive/gp-sft-alignment

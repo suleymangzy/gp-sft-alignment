@@ -70,27 +70,32 @@ def test_loads_save_to_disk_dataset(make_config, tmp_path):
     assert load_local_dataset("toy", "train", make_config())["x"] == [1]
 
 
-def test_falls_back_when_raw_dir_is_empty(make_config, tmp_path):
+def test_empty_dir_is_not_data(make_config, tmp_path):
     (tmp_path / "raw" / "toy").mkdir(parents=True)
     (tmp_path / "raw" / "toy" / ".gitkeep").touch()
-    _write_chat_parquet(tmp_path / "fallback" / "toy-fallback" / "train_sft-0.parquet", ["a"])
-    assert len(load_local_dataset("toy", "train_sft", make_config())) == 1
+    with pytest.raises(FileNotFoundError):
+        load_dataset_splits("toy", make_config())
 
 
 def test_missing_data_raises_helpful_error(make_config):
-    with pytest.raises(FileNotFoundError, match="allow_download"):
+    with pytest.raises(FileNotFoundError, match="allow_hf_download"):
         load_dataset_splits("toy", make_config())
 
 
 def test_hub_download_when_allowed(make_config, tmp_path, monkeypatch):
     import src.utils.data_loader as module
 
-    fake = DatasetDict({"train": Dataset.from_dict({"x": [1, 2]})})
-    monkeypatch.setattr(module, "load_dataset", lambda hf_id: fake)
+    calls = {}
+
+    def fake_download(hf_id, target, patterns=None):
+        calls["args"] = (hf_id, patterns)
+        _write_chat_parquet(target / "data" / "train_sft-0.parquet", ["a", "b"])
+
+    monkeypatch.setattr(module, "_download_from_hub", fake_download)
     with pytest.warns(UserWarning, match="Hugging Face Hub"):
         splits = load_dataset_splits("toy", make_config(), allow_download=True)
-    assert len(splits["train"]) == 2
-    assert (tmp_path / "raw" / "toy" / "dataset_dict.json").exists()
+    assert len(splits["train_sft"]) == 2
+    assert calls["args"][0] == "org/toy"
 
 
 def test_messages_to_pair_variants():
@@ -157,8 +162,7 @@ def test_load_val_test_splits_uses_config(make_config, tmp_path):
     _write_chat_parquet(tmp_path / "raw" / "no_robots" / "test_sft-0.parquet", cats)
     config = make_config()
     config.config["data"]["datasets"]["no_robots"] = {
-        "local_dir": "no_robots",
-        "fallback_dir": "x",
+        "dir": "no_robots",
         "hf_id": "x/y",
         "sft_split": "train_sft",
         "test_split": "test_sft",

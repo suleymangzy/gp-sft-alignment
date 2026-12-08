@@ -8,8 +8,10 @@ def test_default_config_has_expected_sections():
     assert config.get("models", "proxy_model") == "Qwen/Qwen2.5-0.5B-Base"
     assert config.get("preprocessing", "num_clusters") == 20
     assert config.get("gp", "val_samples") == 250
-    assert config.raw_dir == REPO_ROOT / "data" / "raw"
+    assert config.data_root == REPO_ROOT / "Datasets"
     assert config.processed_dir == REPO_ROOT / "data" / "processed"
+    for name in config.get("data", "datasets"):
+        assert (config.dataset_dir(name)).parent == config.data_root
 
 
 def test_get_missing_key_and_default(make_config):
@@ -19,11 +21,9 @@ def test_get_missing_key_and_default(make_config):
         config.get("nope")
 
 
-def test_dataset_dirs_priority(make_config, tmp_path):
+def test_dataset_dir(make_config, tmp_path):
     config = make_config()
-    raw, fallback = config.dataset_dirs("toy")
-    assert raw == tmp_path / "raw" / "toy"
-    assert fallback == tmp_path / "fallback" / "toy-fallback"
+    assert config.dataset_dir("toy") == tmp_path / "raw" / "toy"
     with pytest.raises(KeyError):
         config.dataset_config("missing")
 
@@ -31,7 +31,7 @@ def test_dataset_dirs_priority(make_config, tmp_path):
 def test_data_root_env_override(make_config, monkeypatch, tmp_path):
     config = make_config()
     monkeypatch.setenv("GP_SFT_DATA_ROOT", str(tmp_path / "elsewhere"))
-    assert config.raw_dir == tmp_path / "elsewhere"
+    assert config.data_root == tmp_path / "elsewhere"
 
 
 def test_colab_environment_uses_drive_root(make_config, monkeypatch, tmp_path):
@@ -42,7 +42,7 @@ def test_colab_environment_uses_drive_root(make_config, monkeypatch, tmp_path):
     config.environment = "colab"
     assert config.is_colab
     assert config.project_root == drive
-    assert config.resolve("data/raw") == drive / "data" / "raw"
+    assert config.resolve("Datasets") == drive / "Datasets"
     assert config.resolve(tmp_path / "abs") == tmp_path / "abs"
 
 

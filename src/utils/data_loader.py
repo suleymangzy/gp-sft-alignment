@@ -1,10 +1,10 @@
-"""Dataset loading from ``data/raw/<name>/`` with fallbacks and split helpers.
+"""Dataset loading from ``Datasets/<dir>/`` and split helpers.
 
-Resolution order for each dataset (see ``configs/config.yaml``):
+Resolution for each dataset (see ``data`` in ``configs/config.yaml``):
 
-1. ``<raw_dir>/<local_dir>``       (manually placed data)
-2. ``<fallback_root>/<fallback_dir>`` (e.g. the repository's ``Datasets/``)
-3. Hugging Face Hub download into (1), only if ``allow_download`` is enabled.
+1. ``<data_root>/<dir>`` (default ``Datasets/``; ``GP_SFT_DATA_ROOT`` overrides).
+2. If missing and ``allow_download`` is enabled, only the files matching
+   ``hf_patterns`` are fetched from the Hugging Face Hub into that directory.
 
 Supported on-disk formats are auto-detected: ``save_to_disk`` Arrow
 directories, Parquet, JSON/JSONL and CSV. The split name is inferred from the
@@ -81,14 +81,19 @@ def load_directory(directory: Path) -> DatasetDict | None:
     return load_dataset(builder, data_files=data_files)
 
 
-def _download_from_hub(hf_id: str, target: Path) -> DatasetDict:
-    """Download ``hf_id`` and persist it with ``save_to_disk`` in ``target``."""
+def _download_from_hub(
+    hf_id: str, target: Path, patterns: Sequence[str] | None = None
+) -> None:
+    """Download only ``patterns`` of dataset repo ``hf_id`` into ``target``."""
+    from huggingface_hub import snapshot_download
+
     target.mkdir(parents=True, exist_ok=True)
-    downloaded = load_dataset(hf_id)
-    if isinstance(downloaded, Dataset):
-        downloaded = DatasetDict({"train": downloaded})
-    downloaded.save_to_disk(str(target))
-    return downloaded
+    snapshot_download(
+        repo_id=hf_id,
+        repo_type="dataset",
+        local_dir=str(target),
+        allow_patterns=list(patterns) if patterns else None,
+    )
 
 
 def load_dataset_splits(
@@ -109,27 +114,27 @@ def load_dataset_splits(
     """
     config = config or ConfigLoader()
     entry = config.dataset_config(name)
-    candidates = config.dataset_dirs(name)
+    directory = config.dataset_dir(name)
 
-    for directory in candidates:
-        loaded = load_directory(directory)
-        if loaded is not None:
-            return loaded
+    loaded = load_directory(directory)
+    if loaded is not None:
+        return loaded
 
     if allow_download is None:
         allow_download = bool(config.get("data", "allow_hf_download", default=False))
-    searched = ", ".join(str(p) for p in candidates)
     if allow_download:
         warnings.warn(
-            f"No local data for {name!r} ({searched}); downloading "
+            f"No local data for {name!r} ({directory}); downloading "
             f"{entry['hf_id']} from the Hugging Face Hub.",
             stacklevel=2,
         )
-        return _download_from_hub(entry["hf_id"], candidates[0])
+        _download_from_hub(entry["hf_id"], directory, entry.get("hf_patterns"))
+        loaded = load_directory(directory)
+        if loaded is not None:
+            return loaded
     raise FileNotFoundError(
-        f"No data found for {name!r}. Searched: {searched}. Place the files in "
-        f"{candidates[0]} or pass allow_download=True "
-        f"(or set data.allow_hf_download: true) to fetch {entry['hf_id']}."
+        f"No data found for {name!r} in {directory}. Copy the dataset there or set "
+        f"data.allow_hf_download: true to fetch {entry['hf_id']}."
     )
 
 

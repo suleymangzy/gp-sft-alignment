@@ -114,15 +114,10 @@ class ConfigLoader:
         return int(self.get("project", "seed", default=42))
 
     @property
-    def raw_dir(self) -> Path:
-        """Raw dataset root (``GP_SFT_DATA_ROOT`` overrides the config)."""
+    def data_root(self) -> Path:
+        """Dataset root, default ``Datasets/`` (``GP_SFT_DATA_ROOT`` overrides it)."""
         override = os.environ.get("GP_SFT_DATA_ROOT")
-        return self.resolve(override or self.get("data", "raw_dir"))
-
-    @property
-    def fallback_root(self) -> Path:
-        """Secondary dataset root searched when ``raw_dir`` has no data."""
-        return self.resolve(self.get("data", "fallback_root"))
+        return self.resolve(override or self.get("data", "root"))
 
     @property
     def processed_dir(self) -> Path:
@@ -169,13 +164,9 @@ class ConfigLoader:
             )
         return datasets[name]
 
-    def dataset_dirs(self, name: str) -> list[Path]:
-        """Candidate local directories for a dataset, in priority order."""
-        entry = self.dataset_config(name)
-        return [
-            self.raw_dir / entry["local_dir"],
-            self.fallback_root / entry["fallback_dir"],
-        ]
+    def dataset_dir(self, name: str) -> Path:
+        """Local directory of a dataset: ``<data_root>/<dir>``."""
+        return self.data_root / self.dataset_config(name)["dir"]
 
 
 def load_config(config_path: str | Path | None = None) -> dict[str, Any]:

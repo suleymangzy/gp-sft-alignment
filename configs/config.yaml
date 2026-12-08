@@ -124,31 +124,32 @@ evaluation:
 
 
 data:
-  # Öncelik sırası: raw_dir/<local_dir> -> fallback_root/<fallback_dir> -> HF Hub (izin verilirse).
-  # GP_SFT_DATA_ROOT ortam değişkeni raw_dir'i geçersiz kılar.
-  raw_dir: data/raw
-  fallback_root: Datasets
-  allow_hf_download: false
+  # Tek veri kökü: Datasets/<dir> (yerel kopyalar Git'e eklenmez).
+  # Klasör yoksa ve allow_hf_download=true ise yalnızca hf_patterns dosyaları Hub'dan indirilir
+  # (Colab External Server'da veri yerel diskten değil Hub/Drive'dan gelir).
+  # GP_SFT_DATA_ROOT ortam değişkeni kökü geçersiz kılar (ör. Drive'daki Datasets).
+  root: Datasets
+  allow_hf_download: true
   datasets:
     alpaca_cleaned:
-      local_dir: alpaca_cleaned
-      fallback_dir: yahma-alpaca-cleaned
+      dir: yahma-alpaca-cleaned
       hf_id: yahma/alpaca-cleaned
+      hf_patterns: ["alpaca_data_cleaned.json"]
       sft_split: train
     no_robots:
-      local_dir: no_robots
-      fallback_dir: HuggingFaceH4-no_robots
+      dir: HuggingFaceH4-no_robots
       hf_id: HuggingFaceH4/no_robots
+      hf_patterns: ["data/train_sft-*", "data/test_sft-*"]
       sft_split: train_sft
       test_split: test_sft
     ultrafeedback_binarized:
-      local_dir: ultrafeedback_binarized
-      fallback_dir: HuggingFaceH4-ultrafeedback_binarized
+      dir: HuggingFaceH4-ultrafeedback_binarized
       hf_id: HuggingFaceH4/ultrafeedback_binarized
+      hf_patterns: ["data/train_sft-*", "data/train_prefs-*"]
       sft_split: train_sft
       pref_split: train_prefs
     mt_bench_prompts:
-      local_dir: mt_bench_prompts
-      fallback_dir: HuggingFaceH4-mt_bench_prompts
+      dir: HuggingFaceH4-mt_bench_prompts
       hf_id: HuggingFaceH4/mt_bench_prompts
+      hf_patterns: ["data/*.parquet"]
       sft_split: train
