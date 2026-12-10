@@ -1,0 +1,4 @@
+mean_loss,size,expression
+1.9066128820521928,6,"mul(sqrt_abs(sqrt_abs(PPL)), protected_log(H_y))"
+1.9067143843807723,3,"aq(H_y, IFD)"
+1.9192944438275608,1,H_y
