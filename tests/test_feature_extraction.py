@@ -1,3 +1,6 @@
+﻿import tempfile
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -129,3 +132,10 @@ def test_extractor_indexing_against_bigram_reference():
 
     for row, (p, r) in enumerate(zip(prompts, responses)):
         np.testing.assert_allclose(result.iloc[row].to_numpy(), reference(p, r), rtol=1e-4)
+
+    ckpt = Path(tempfile.mkdtemp()) / "part.npz"
+    first = extractor.extract(prompts, responses, show_progress=False, checkpoint=ckpt, save_every=1)
+    assert ckpt.exists()
+    extractor.model = None  # a resumed run must not touch the model
+    again = extractor.extract(prompts, responses, show_progress=False, checkpoint=ckpt)
+    np.testing.assert_allclose(first.to_numpy(), again.to_numpy())

@@ -135,8 +135,13 @@ class FeatureExtractor:
         prompts: Sequence[str],
         responses: Sequence[str],
         show_progress: bool = True,
+        checkpoint: Path | None = None,
+        save_every: int = 100,
     ) -> pd.DataFrame:
         """Extract raw features for each ``(prompt, response)`` pair.
+
+        With ``checkpoint`` the partial result is written every ``save_every``
+        batches and reused on restart (only when the inputs are unchanged).
 
         Returns:
             DataFrame with columns ``L_x, L_y, PPL, IFD, H_y, TTR`` aligned with
@@ -157,14 +162,37 @@ class FeatureExtractor:
         trimmed = [t[: self.max_response_tokens] for t in targets]
 
         out = np.zeros((len(prompts), 6), dtype=np.float64)
+        done = np.zeros(len(prompts), dtype=bool)
+        fingerprint = np.array(
+            [len(prompts), sum(map(len, context)), sum(map(len, trimmed))], dtype=np.int64
+        )
+        if checkpoint is not None and Path(checkpoint).exists():
+            with np.load(checkpoint) as saved:
+                matches = np.array_equal(saved["fingerprint"], fingerprint)
+                if matches:
+                    out, done = saved["out"].copy(), saved["done"].copy()
+            if matches:
+                print(f"Checkpoint yüklendi: {int(done.sum())}/{len(done)} örnek hazır")
+
+        def flush() -> None:
+            if checkpoint is None:
+                return
+            tmp = Path(str(checkpoint) + ".tmp.npz")
+            np.savez(tmp, out=out, done=done, fingerprint=fingerprint)
+            tmp.replace(checkpoint)
+
         order = sorted(
             range(len(prompts)),
             key=lambda i: len(context[i]) + len(trimmed[i]),
             reverse=True,
         )
         batches = range(0, len(order), self.batch_size)
-        for start in tqdm(batches, disable=not show_progress, desc="features"):
+        for step, start in enumerate(
+            tqdm(batches, disable=not show_progress, desc="features"), start=1
+        ):
             idx = order[start : start + self.batch_size]
+            if done[idx].all():
+                continue
             cond_logits = self._padded_logits([context[i] + trimmed[i] for i in idx])
             uncond_logits = self._padded_logits(
                 [[self.sep_id] + trimmed[i] for i in idx]
@@ -185,7 +213,11 @@ class FeatureExtractor:
                     float(entropy.mean()),
                     type_token_ratio(trimmed[i]),
                 )
+            done[idx] = True
             del cond_logits, uncond_logits
+            if step % save_every == 0:
+                flush()
+        flush()
         return pd.DataFrame(out, columns=["L_x", "L_y", "PPL", "IFD", "H_y", "TTR"])
 
 
@@ -310,9 +342,15 @@ def run_feature_pipeline(
         max_prompt_tokens=int(pre.get("max_prompt_tokens", 512)),
         max_response_tokens=int(pre.get("max_response_tokens", 512)),
     )
-    raw = build_feature_frame(extractor.extract(prompts, responses), d_cos)
+    raw = build_feature_frame(
+        extractor.extract(
+            prompts, responses, checkpoint=config.processed_dir / "features_partial.npz"
+        ),
+        d_cos,
+    )
     normalized, stats = clip_and_normalize(
         raw, pre["clip_percentiles"], pre["normalization"]
     )
     paths = save_feature_tables(ids, raw, normalized, stats, config.processed_dir)
+    (config.processed_dir / "features_partial.npz").unlink(missing_ok=True)
     return raw, normalized, paths
