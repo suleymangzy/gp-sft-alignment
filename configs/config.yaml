@@ -60,9 +60,8 @@ sft:
   quantization: 4bit_qlora
   epochs: 3
   lr: 2.0e-4
-  models: [Full, Rand1k, IFD1k, GP-Top1k, GP-Strat1k]
+  models: [Rand1k, IFD1k, GP-Top1k, GP-Strat1k]
   subset_size: 1000                # Rand1k / IFD1k / GP-* boyutu
-  full_max_samples: 5000           # 8 GB profili (süre); null = havuzun tamamı
   batch_size: 16
   micro_batch_size: 2
   max_length: 768
@@ -75,7 +74,7 @@ sft:
   lora_dropout: 0.05
   lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
   gradient_checkpointing: true
-  eval_every_steps: 20             # Full için toplam adımın ~1/30'una yükseltilir
+  eval_every_steps: 20
   save_every_steps: 50             # resume için ara checkpoint
 
 alignment:

@@ -57,8 +57,7 @@ def backbone_of(name: str) -> str | None:
 
 def available_models(config: Any) -> list[str]:
     """Names of all models whose adapter exists on disk."""
-    names = [sft_model_name(v) for v in BACKBONE_SHORT if v != "Full"]
-    names.append(sft_model_name("Full"))
+    names = [sft_model_name(v) for v in BACKBONE_SHORT]
     for short in BACKBONE_SHORT.values():
         names.extend(f"Model_{short}-{m}" for m in METHODS.values())
     return [n for n in names if adapter_dir_for(config, n).exists()]

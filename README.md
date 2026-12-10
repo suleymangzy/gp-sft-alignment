@@ -1,4 +1,4 @@
-﻿# GP-SFT Alignment
+# GP-SFT Alignment
 
 **Genetik Programlama Destekli Tabakalı SFT Veri Seçimi ve Çift Ölçekli Deneysel Hizalama Mimarisi** başlıklı yüksek lisans araştırma projesinin Python kod tabanı.
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | Ön işleme | Gömme + K-Means (M=20), 6 öznitelik (L_x, L_y, PPL, IFD, H_y, D_div), %1–%99 kırpma, min-max | `BAAI/bge-small-en-v1.5` |
 | GP evrimi | Veri seçim skoru fonksiyonu evrimi (DEAP); proxy mikro-SFT ile çok sadakatli değerlendirme | `Qwen/Qwen2.5-0.5B` |
-| Hedef SFT | 4-bit QLoRA, 5 model: Full, Rand1k, IFD1k, GP-Top1k, GP-Strat1k | `Qwen/Qwen2.5-3B` |
+| Hedef SFT | 4-bit QLoRA, 4 model: Rand1k, IFD1k, GP-Top1k, GP-Strat1k | `Qwen/Qwen2.5-3B` |
 | Hizalama | GRPO ve DPO / R-DPO (uzunluk cezalı) | ödül: `Ray2333/GRM-gemma2-2B-rewardmodel-ft` |
 | Değerlendirme | Kayıp eğrileri, uzunluk, D_KL, GPT-4o LC Win-Rate | — |
 
@@ -88,7 +88,7 @@ python -m src.gp.evolution --resume   # son nesil checkpoint'inden devam
 ## Eğitim ve Değerlendirme (`src/training/`, `src/evaluation/`)
 
 ```bash
-python -m src.training.sft_trainer --resume                  # 5 SFT modeli (QLoRA)
+python -m src.training.sft_trainer --resume                  # 4 SFT modeli (QLoRA)
 python -m src.training.dpo_trainer --resume                  # DPO + R-DPO (IFD1k, GP-Strat1k)
 python -m src.training.grpo_trainer --resume                 # GRPO (donmuş 4-bit GRM ödül modeli)
 ```
@@ -116,7 +116,7 @@ python -m src.training.dpo_trainer --resume
 python -m src.training.grpo_trainer --resume
 ```
 
-8 GB VRAM için `config.yaml`'daki profil: ödül modeli `Ray2333/GRM-gemma2-2B-rewardmodel-ft` (8B yerine; 4-bit), `sft.full_max_samples=5000`, `preprocessing.max_samples_per_source=20000`, DPO/GRPO için `max_steps` sınırı ve küçük mikro-batch'ler. Daha büyük GPU'da bu değerleri `null` / orijinal değerlere (ödül modeli `GRM-Llama3-8B-rewardmodel-ft`) yükseltin.
+8 GB VRAM için `config.yaml`'daki profil: ödül modeli `Ray2333/GRM-gemma2-2B-rewardmodel-ft` (8B yerine; 4-bit), `preprocessing.max_samples_per_source=20000`, DPO/GRPO için `max_steps` sınırı ve küçük mikro-batch'ler. Daha büyük GPU'da bu değerleri `null` / orijinal değerlere (ödül modeli `GRM-Llama3-8B-rewardmodel-ft`) yükseltin.
 
 > Not: Qwen taban modellerinin Hub adları `Qwen/Qwen2.5-0.5B` ve `Qwen/Qwen2.5-3B`'dir (`-Base` soneki yoktur).
 
@@ -127,7 +127,7 @@ Notebook'lar PyCharm'ın yerel Jupyter çekirdeğiyle (`.venv`) açılır; başl
 1. `00_environment_check.ipynb` — GPU/VRAM ve veri yolu doğrulaması
 2. `01_preprocess_features.ipynb` — K-Means (M=20) ve 6 öznitelik matrisi
 3. `02_gp_evolution.ipynb` — GP evrimi, Pareto diz noktası, seçilen 1k setler
-4. `03_sft_comparison_3b.ipynb` — 5 SFT modelinin eğitimi ve kıyaslaması
+4. `03_sft_comparison_3b.ipynb` — 4 SFT modelinin eğitimi ve kıyaslaması
 5. `04_alignment_grpo_dpo.ipynb` — GRPO vs. DPO/R-DPO
 6. `05_evaluation_and_plots.ipynb` — metrikler, GPT-4o LC Win-Rate, grafikler
 

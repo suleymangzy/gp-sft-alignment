@@ -19,7 +19,6 @@ BACKBONE_SHORT = {
     "GP-Strat1k": "GP",
     "GP-Top1k": "GPTop",
     "Rand1k": "Rand",
-    "Full": "Full",
 }
 METHODS = {"grpo": "GRPO", "dpo": "DPO", "rdpo": "RDPO"}
 

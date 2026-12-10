@@ -1,6 +1,6 @@
-"""QLoRA SFT of Qwen2.5-3B for the five data-selection variants.
+"""QLoRA SFT of Qwen2.5-3B for the four data-selection variants.
 
-Variants: ``Full`` (whole pool), ``Rand1k``, ``IFD1k`` (top-1k IFD),
+Variants: ``Rand1k``, ``IFD1k`` (top-1k IFD),
 ``GP-Top1k`` (global top-1k of f_GP*) and ``GP-Strat1k`` (20 x 50 stratified).
 Every run logs train/validation loss curves, peak VRAM and wall time and can
 resume from an intermediate checkpoint (``resume=True``).
@@ -41,7 +41,7 @@ from src.utils.modeling import (
     trainable_parameters,
 )
 
-SFT_VARIANTS = ("Full", "Rand1k", "IFD1k", "GP-Top1k", "GP-Strat1k")
+SFT_VARIANTS = ("Rand1k", "IFD1k", "GP-Top1k", "GP-Strat1k")
 Pair = tuple[str, str]
 
 
@@ -95,17 +95,12 @@ def select_variant_ids(
     processed_dir: Path,
     subset_size: int = 1000,
     seed: int = 42,
-    full_max_samples: int | None = None,
 ) -> list[str]:
     """Sample ids of the pool used to train ``variant``."""
     if variant not in SFT_VARIANTS:
         raise ValueError(f"Unknown variant {variant!r}; expected {SFT_VARIANTS}")
     ids = pool["id"].astype(str).to_numpy()
     rng = np.random.default_rng(seed)
-    if variant == "Full":
-        if full_max_samples and len(ids) > full_max_samples:
-            ids = rng.choice(ids, int(full_max_samples), replace=False)
-        return ids.tolist()
     if variant == "Rand1k":
         return rng.choice(ids, subset_size, replace=False).tolist()
     if variant == "IFD1k":
@@ -346,7 +341,6 @@ def train_variant(
         config.processed_dir,
         subset_size=int(cfg.get("subset_size", 1000)),
         seed=config.seed,
-        full_max_samples=cfg.get("full_max_samples"),
     )
     train_pairs = pairs_for_ids(data["pool"], ids)
     log(f"[{model_name(variant)}] {len(train_pairs)} örnek")
