@@ -17,6 +17,7 @@ Two stages:
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -155,13 +156,18 @@ class ProxyEvaluator:
         n = len(selections)
         if n == 0:
             return []
-        losses_a = [self.stage_a(sel) for sel in selections]
+        t0 = time.time()
+        losses_a = []
+        for i, sel in enumerate(selections):
+            losses_a.append(self.stage_a(sel))
+            print(f"[proxy] stage A {i + 1}/{n} ({time.time() - t0:.0f}s)", flush=True)
         n_keep = min(n, max(1, math.ceil(self.keep_ratio * n)))
         promoted = sorted(range(n), key=lambda i: (losses_a[i], i))[:n_keep]
 
-        vectors: dict[int, list[float]] = {
-            i: self.stage_b(selections[i]) for i in promoted
-        }
+        vectors: dict[int, list[float]] = {}
+        for k, i in enumerate(promoted):
+            vectors[i] = self.stage_b(selections[i])
+            print(f"[proxy] stage B {k + 1}/{n_keep} ({time.time() - t0:.0f}s)", flush=True)
         penalty = np.max(np.array(list(vectors.values())), axis=0).tolist()
         return [
             CandidateResult(STAGE_B, losses_a[i], vectors[i])
