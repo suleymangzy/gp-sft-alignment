@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 import os
 import random
+import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -332,7 +333,14 @@ def save_train_state(
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(".tmp")
     torch.save(payload, tmp)
-    os.replace(tmp, target)
+    for attempt in range(5):
+        try:
+            os.replace(tmp, target)
+            break
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(1 + attempt)
 
 
 def load_train_state(
