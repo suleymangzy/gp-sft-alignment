@@ -134,7 +134,7 @@ def kl_to_backbone(
     policy_adapter: str,
     ref_adapter: str,
     pad_id: int,
-    micro_batch_size: int = 2,
+    micro_batch_size: int = 1,
 ) -> dict[str, float]:
     """Mean token-level ``KL(policy || reference)`` on saved generations."""
     import numpy as np
@@ -156,9 +156,9 @@ def kl_to_backbone(
         ids, attn, resp = collate(enc, pad_id, device)
         with torch.no_grad():
             model.set_adapter(policy_adapter)
-            lp = model(input_ids=ids, attention_mask=attn).logits[:, :-1]
+            lp = model(input_ids=ids, attention_mask=attn, use_cache=False).logits[:, :-1]
             model.set_adapter(ref_adapter)
-            lq = model(input_ids=ids, attention_mask=attn).logits[:, :-1]
+            lq = model(input_ids=ids, attention_mask=attn, use_cache=False).logits[:, :-1]
         stats = token_level_kl(lp, lq, resp[:, 1:])
         total += stats["kl_sum"]
         count += stats["n_tokens"]

@@ -104,13 +104,16 @@ def mean_response_length(lengths: Sequence[float]) -> dict[str, float]:
     }
 
 
-def token_level_kl(logits_p: Any, logits_q: Any, mask: Any) -> dict[str, Any]:
+def token_level_kl(
+    logits_p: Any, logits_q: Any, mask: Any, chunk_size: int = 16
+) -> dict[str, Any]:
     """Exact per-token ``KL(p || q)`` over the full vocabulary.
 
     Args:
         logits_p: ``(B, T, V)`` logits of the evaluated policy.
         logits_q: ``(B, T, V)`` logits of the reference (SFT) model.
         mask: ``(B, T)`` 1 for response tokens that count.
+        chunk_size: Maximum number of token positions processed at once.
 
     Returns:
         ``{"kl_sum", "n_tokens", "kl_mean", "per_token"}`` where ``per_token``
@@ -118,11 +121,20 @@ def token_level_kl(logits_p: Any, logits_q: Any, mask: Any) -> dict[str, Any]:
     """
     import torch
 
-    logp = torch.log_softmax(logits_p.float(), dim=-1)
-    logq = torch.log_softmax(logits_q.float(), dim=-1)
-    per_token = (logp.exp() * (logp - logq)).sum(dim=-1)
-    m = mask.to(per_token.dtype)
-    per_token = per_token * m
+    if chunk_size < 1:
+        raise ValueError("chunk_size must be positive")
+    if logits_p.shape != logits_q.shape or logits_p.shape[:-1] != mask.shape:
+        raise ValueError("logits and mask shapes do not match")
+    per_token = torch.zeros(mask.shape, dtype=torch.float32, device=logits_p.device)
+    m = mask.to(device=logits_p.device, dtype=per_token.dtype)
+    for row in range(logits_p.shape[0]):
+        for start in range(0, logits_p.shape[1], chunk_size):
+            end = min(start + chunk_size, logits_p.shape[1])
+            logp = torch.log_softmax(logits_p[row, start:end].float(), dim=-1)
+            logq = torch.log_softmax(logits_q[row, start:end].float(), dim=-1)
+            per_token[row, start:end] = (
+                (logp.exp() * (logp - logq)).sum(dim=-1) * m[row, start:end]
+            )
     n = m.sum()
     return {
         "kl_sum": float(per_token.sum()),

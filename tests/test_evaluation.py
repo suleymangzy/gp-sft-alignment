@@ -16,7 +16,7 @@ from src.evaluation.llm_judge import (
     length_controlled_win_rate,
     parse_verdict,
 )
-from src.evaluation.metrics import ResourceTracker, mean_response_length
+from src.evaluation.metrics import ResourceTracker, mean_response_length, token_level_kl
 from src.training.common import aligned_model_name
 from src.training.sft_trainer import select_variant_ids
 
@@ -78,6 +78,22 @@ def test_metrics_helpers() -> None:
     with ResourceTracker() as tracker:
         pass
     assert tracker.report()["seconds"] >= 0
+
+
+def test_token_level_kl_matches_full_vocabulary_calculation() -> None:
+    torch = pytest.importorskip("torch")
+    torch.manual_seed(42)
+    p = torch.randn(2, 7, 23)
+    q = torch.randn(2, 7, 23)
+    mask = torch.tensor([[0, 0, 1, 1, 1, 0, 0], [0, 1, 1, 1, 1, 1, 0]])
+    logp, logq = p.log_softmax(-1), q.log_softmax(-1)
+    expected = (logp.exp() * (logp - logq)).sum(-1) * mask
+    actual = token_level_kl(p, q, mask, chunk_size=3)
+    torch.testing.assert_close(actual["per_token"], expected)
+    assert actual["n_tokens"] == int(mask.sum())
+    assert actual["kl_mean"] == pytest.approx(float(expected.sum() / mask.sum()))
+    with pytest.raises(ValueError):
+        token_level_kl(p, q, mask, chunk_size=0)
 
 
 def test_names() -> None:
