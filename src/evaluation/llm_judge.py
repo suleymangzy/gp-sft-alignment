@@ -1,4 +1,4 @@
-"""GPT-4o blind pairwise judging with position swap and Length-Controlled Win-Rate.
+"""Blind pairwise judging with position swap and Length-Controlled Win-Rate.
 
 Every ``(prompt, answer_a, answer_b)`` is judged twice, once as ``(A, B)`` and
 once as ``(B, A)``. A model scores 1 for a prompt when it wins in both orders,
@@ -41,6 +41,37 @@ JUDGE_TEMPLATE = (
     "{b}\n[The End of Assistant B's Answer]"
 )
 _VERDICT = re.compile(r"\[\[\s*([ABC])\s*\]\]")
+_PROMETHEUS_VERDICT = re.compile(r"\[RESULT\]\s*([AB])\b")
+
+PROMETHEUS_SYSTEM = (
+    "You are a fair judge assistant assigned to deliver insightful feedback that "
+    "compares individual performances, highlighting how each stands relative to "
+    "others within the same cohort."
+)
+PROMETHEUS_TEMPLATE = (
+    "###Task Description:\n"
+    "An instruction (might include an Input inside it), two responses to evaluate "
+    "(denoted as Response A and Response B), a reference answer, and an evaluation criteria "
+    "are given.\n"
+    "1. Write a detailed feedback that assess the quality of the two responses strictly based "
+    "on the given evaluation criteria, not evaluating in general.\n"
+    "2. Make comparisons between Response A, Response B, and the Reference Answer. Instead of "
+    "examining Response A and Response B separately, go straight to the point and mention "
+    "about the commonalities and differences between them.\n"
+    '3. After writing the feedback, indicate the better response, either "A" or "B".\n'
+    '4. The output format should look as follows: "Feedback: (write a feedback for criteria) '
+    '[RESULT] (Either "A" or "B")"\n'
+    "5. Please do not generate any other opening, closing, and explanations.\n\n"
+    "###Instruction:\n{prompt}\n\n"
+    "###Response A:\n{a}\n\n"
+    "###Response B:\n{b}\n\n"
+    "###Reference Answer:\n"
+    "No reference answer is available. Evaluate the responses using the instruction and rubric.\n\n"
+    "###Score Rubric:\n"
+    "Assess helpfulness, relevance, accuracy, completeness, and clarity. Do not favor a response "
+    "solely because it is longer or appears first.\n\n"
+    "###Feedback: "
+)
 
 
 class ChatClient(Protocol):
@@ -83,6 +114,77 @@ class OpenAIChatClient:
         return ""
 
 
+def parse_prometheus_verdict(text: str) -> str:
+    """Return ``A``, ``B`` or ``tie`` for a Prometheus relative-grade output."""
+    found = _PROMETHEUS_VERDICT.findall(text or "")
+    return found[-1] if found else "tie"
+
+
+class LocalPrometheusJudge:
+    """Single loaded Prometheus model for relative grading, serialized on one GPU."""
+
+    def __init__(
+        self,
+        model_id: str = "prometheus-eval/prometheus-7b-v2.0",
+        load_in_4bit: bool = True,
+        max_new_tokens: int = 256,
+        generate: Callable[[str], str] | None = None,
+    ) -> None:
+        self.model_id = model_id
+        self.max_new_tokens = max_new_tokens
+        self._lock = threading.Lock()
+        self._generate = generate
+        if generate is None:
+            import torch
+            from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+            if not torch.cuda.is_available():
+                raise RuntimeError("The local Prometheus judge requires a CUDA GPU")
+            options: dict[str, Any] = {"device_map": {"": 0}}
+            if load_in_4bit:
+                options["quantization_config"] = BitsAndBytesConfig(
+                    load_in_4bit=True,
+                    bnb_4bit_quant_type="nf4",
+                    bnb_4bit_use_double_quant=True,
+                    bnb_4bit_compute_dtype=torch.bfloat16,
+                )
+            else:
+                options["torch_dtype"] = torch.bfloat16
+            self.tokenizer = AutoTokenizer.from_pretrained(model_id)
+            self.model = AutoModelForCausalLM.from_pretrained(model_id, **options).eval()
+
+    def _generate_response(self, prompt: str) -> str:
+        import torch
+
+        messages = [
+            {"role": "system", "content": PROMETHEUS_SYSTEM},
+            {"role": "user", "content": prompt},
+        ]
+        inputs = self.tokenizer.apply_chat_template(
+            messages, tokenize=True, add_generation_prompt=True,
+            return_dict=True, return_tensors="pt",
+        ).to(self.model.device)
+        input_length = inputs["input_ids"].shape[1]
+        context_length = self.model.config.max_position_embeddings
+        if input_length + self.max_new_tokens > context_length:
+            raise ValueError("Prometheus input and output exceed the model context length")
+        with torch.inference_mode():
+            output = self.model.generate(
+                **inputs, max_new_tokens=self.max_new_tokens, do_sample=False,
+                pad_token_id=self.tokenizer.eos_token_id,
+            )
+        return self.tokenizer.decode(output[0, input_length:], skip_special_tokens=True)
+
+    def complete_pair(self, prompt: str, a: str, b: str) -> str:
+        """Return a verdict in the existing pairwise judge's marker format."""
+        formatted = PROMETHEUS_TEMPLATE.format(prompt=prompt, a=a, b=b)
+        with self._lock:
+            generate = self._generate if self._generate is not None else self._generate_response
+            text = generate(formatted)
+        verdict = parse_prometheus_verdict(text)
+        return f"[[{verdict if verdict != 'tie' else 'C'}]]"
+
+
 def parse_verdict(text: str) -> str:
     """``"A"``, ``"B"`` or ``"C"`` (the last marker wins; ``"C"`` if none)."""
     found = _VERDICT.findall(text or "")
@@ -99,7 +201,7 @@ class PairwiseJudge:
     """Position-swapped blind judge with a JSONL verdict cache."""
 
     def __init__(
-        self, client: ChatClient, cache_path: str | Path | None = None,
+        self, client: ChatClient | LocalPrometheusJudge, cache_path: str | Path | None = None,
         max_workers: int = 8,
     ) -> None:
         """``cache_path`` stores raw verdicts so that reruns are free."""
@@ -120,9 +222,12 @@ class PairwiseJudge:
         with self._lock:
             if key in self._cache:
                 return self._cache[key]
-        text = self.client.complete(
-            JUDGE_SYSTEM, JUDGE_TEMPLATE.format(prompt=prompt, a=a, b=b)
-        )
+        if isinstance(self.client, LocalPrometheusJudge):
+            text = self.client.complete_pair(prompt, a, b)
+        else:
+            text = self.client.complete(
+                JUDGE_SYSTEM, JUDGE_TEMPLATE.format(prompt=prompt, a=a, b=b)
+            )
         verdict = parse_verdict(text)
         with self._lock:
             self._cache[key] = verdict
@@ -224,11 +329,11 @@ def compare_models(
 
 def run_all_comparisons(
     config: Any,
-    client: ChatClient | None = None,
+    client: ChatClient | LocalPrometheusJudge | None = None,
     load_fn: Callable[[Any, str, str], list[dict[str, Any]]] | None = None,
     log: Any = print,
 ) -> pd.DataFrame:
-    """Run every ``evaluation.comparisons`` pair on both prompt sets.
+    """Run every configured ``evaluation.judge.pairs`` pair on both prompt sets.
 
     Saves ``outputs/tables/judge_results.{csv,json}`` and per-prompt verdicts to
     ``judge_per_prompt.csv``. Pairs lacking generations are skipped.
@@ -236,13 +341,30 @@ def run_all_comparisons(
     from src.evaluation.generation import PROMPT_SETS, load_generations
 
     ev = config.section("evaluation")
-    client = client or OpenAIChatClient(ev["judge_model"], float(ev["judge_temperature"]))
+    judge_config = ev.get("judge", {})
+    backend = judge_config.get("backend", "openai")
+    if backend not in {"openai", "prometheus_local"}:
+        raise ValueError(f"Unknown judge backend: {backend}")
+    if client is None:
+        if backend == "prometheus_local":
+            client = LocalPrometheusJudge(
+                model_id=judge_config["local_model_id"],
+                load_in_4bit=judge_config["load_in_4bit"],
+                max_new_tokens=int(judge_config["max_new_tokens"]),
+            )
+        else:
+            client = OpenAIChatClient(ev["judge_model"], float(ev["judge_temperature"]))
     load_fn = load_fn or load_generations
+    cache_name = "judge_cache.jsonl"
+    if isinstance(client, LocalPrometheusJudge):
+        model_hash = hashlib.sha256(client.model_id.encode("utf-8")).hexdigest()[:12]
+        cache_name = f"judge_cache_prometheus_{model_hash}.jsonl"
     judge = PairwiseJudge(
-        client, config.tables_dir / "judge_cache.jsonl", int(ev["judge_max_workers"])
+        client, config.tables_dir / cache_name, int(ev["judge_max_workers"])
     )
     summaries, frames = [], []
-    for name_a, name_b in ev["comparisons"]:
+    pairs = judge_config["pairs"] if "pairs" in judge_config else ev["comparisons"]
+    for name_a, name_b in pairs:
         for prompt_set in PROMPT_SETS:
             ga, gb = load_fn(config, name_a, prompt_set), load_fn(config, name_b, prompt_set)
             if not ga or not gb:

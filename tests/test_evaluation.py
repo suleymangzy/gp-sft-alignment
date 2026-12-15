@@ -11,10 +11,13 @@ import pytest
 
 from src.evaluation.generation import backbone_of
 from src.evaluation.llm_judge import (
+    LocalPrometheusJudge,
     PairwiseJudge,
     compare_models,
     length_controlled_win_rate,
+    parse_prometheus_verdict,
     parse_verdict,
+    run_all_comparisons,
 )
 from src.evaluation.metrics import ResourceTracker, mean_response_length, token_level_kl
 from src.training.common import aligned_model_name
@@ -53,6 +56,66 @@ def test_judge_position_swap_and_cache(tmp_path: Path) -> None:
     assert client.calls == calls  # served from cache
     biased = PairwiseJudge(FakeClient(bias_a=True))
     assert biased.judge_pair("q", "x", "y")["score_a"] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [("Feedback [RESULT] A", "A"), ("Feedback [RESULT] B", "B"),
+     ("No valid decision", "tie")],
+)
+def test_prometheus_verdict_with_mock_generate(output: str, expected: str) -> None:
+    client = LocalPrometheusJudge(generate=lambda _: output)
+    verdict = client.complete_pair("question", "answer one", "answer two")
+    assert parse_prometheus_verdict(output) == expected
+    assert parse_verdict(verdict) == ("C" if expected == "tie" else expected)
+
+
+def test_prometheus_position_swap_and_cache(tmp_path: Path) -> None:
+    prompts = []
+
+    def generate(prompt: str) -> str:
+        prompts.append(prompt)
+        if "###Response A:\nlong answer\n" in prompt:
+            return "Feedback: better. [RESULT] A"
+        return "Feedback: better. [RESULT] B"
+
+    client = LocalPrometheusJudge(generate=generate)
+    cache = tmp_path / "prometheus.jsonl"
+    judge = PairwiseJudge(client, cache)
+    assert judge.judge_pair("question", "long answer", "short") == {
+        "verdict_ab": "A", "verdict_ba": "B", "score_a": 1.0,
+    }
+    assert len(prompts) == 2
+    assert "###Response B:\nlong answer\n" in prompts[1]
+    assert "###Reference Answer:" in prompts[0]
+    assert "###Score Rubric:" in prompts[0]
+    assert PairwiseJudge(client, cache).judge_pair("question", "long answer", "short")[
+        "score_a"
+    ] == 1.0
+    assert len(prompts) == 2
+
+
+def test_run_all_comparisons_uses_configured_local_pairs(tmp_path: Path) -> None:
+    class Config:
+        tables_dir = tmp_path
+
+        def section(self, name: str) -> dict:
+            assert name == "evaluation"
+            return {
+                "judge": {"backend": "prometheus_local", "pairs": [["A", "B"]]},
+                "judge_max_workers": 2,
+            }
+
+    client = LocalPrometheusJudge(generate=lambda _: "[RESULT] A")
+    rows = [{"id": "1", "prompt": "q", "response": "a", "n_tokens": 1}]
+    result = run_all_comparisons(
+        Config(), client=client, load_fn=lambda *_: rows, log=lambda *_: None,
+    )
+    assert len(result) == 2
+    assert set(result["model_a"]) == {"A"}
+    assert set(result["model_b"]) == {"B"}
+    assert list(tmp_path.glob("judge_cache_prometheus_*.jsonl"))
+    assert not (tmp_path / "judge_cache.jsonl").exists()
 
 
 def test_lc_win_rate_removes_length_effect() -> None:

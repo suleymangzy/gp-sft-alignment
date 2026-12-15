@@ -108,20 +108,25 @@ evaluation:
   judge_model: gpt-4o
   judge_temperature: 0.0
   judge_max_workers: 8
+  judge:
+    backend: prometheus_local  # prometheus_local veya openai
+    local_model_id: prometheus-eval/prometheus-7b-v2.0
+    load_in_4bit: true
+    max_new_tokens: 256
+    pairs:
+      - [Model_SFT-GP-Strat1k, Model_SFT-Rand1k]
+      - [Model_SFT-GP-Strat1k, Model_SFT-IFD1k]
+      - [Model_SFT-GP-Strat1k, Model_SFT-GP-Top1k]
+      - [Model_GP-GRPO, Model_IFD-GRPO]
+      - [Model_GP-DPO, Model_IFD-DPO]
+      - [Model_GP-RDPO, Model_IFD-RDPO]
+      - [Model_GP-RDPO, Model_GP-DPO]
+      - [Model_GP-GRPO, Model_GP-RDPO]
   num_test_prompts: 250            # no_robots ayrık test setinden
   generation_batch_size: 4
   max_new_tokens: 512
   kl_num_prompts: 100
   length_unit: tokens              # LC win-rate için uzunluk birimi
-  comparisons:                     # [A, B]: A'nın B'ye karşı win-rate'i
-    - [Model_SFT-GP-Strat1k, Model_SFT-IFD1k]
-    - [Model_GP-GRPO, Model_IFD-GRPO]
-    - [Model_GP-DPO, Model_IFD-DPO]
-    - [Model_GP-RDPO, Model_IFD-RDPO]
-    - [Model_GP-GRPO, Model_GP-DPO]
-    - [Model_IFD-GRPO, Model_IFD-DPO]
-
-
 data:
   # Tek veri kökü: Datasets/<dir> (yerel kopyalar Git'e eklenmez).
   # Klasör yoksa ve allow_hf_download=true ise yalnızca hf_patterns dosyaları Hub'dan indirilir
@@ -152,4 +157,3 @@ data:
       hf_id: HuggingFaceH4/mt_bench_prompts
       hf_patterns: ["data/*.parquet"]
       sft_split: train
-
