@@ -83,7 +83,7 @@ def plot_win_rates(judge: pd.DataFrame, path: str | Path) -> Path:
         var_name="metric", value_name="win",
     )
     long["group"] = long["prompt_set"] + " / " + long["metric"]
-    return plot_bars(long, "pair", "win", path, "GPT-4o hakem: Win-Rate (%)",
+    return plot_bars(long, "pair", "win", path, "Hakem: Win-Rate (%)",
                      "Win-Rate (%)", hue="group", hline=50.0)
 
 

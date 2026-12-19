@@ -65,7 +65,11 @@ def test_judge_position_swap_and_cache(tmp_path: Path) -> None:
 )
 def test_prometheus_verdict_with_mock_generate(output: str, expected: str) -> None:
     client = LocalPrometheusJudge(generate=lambda _: output)
-    verdict = client.complete_pair("question", "answer one", "answer two")
+    if expected == "tie":
+        with pytest.warns(UserWarning, match="no valid"):
+            verdict = client.complete_pair("question", "answer one", "answer two")
+    else:
+        verdict = client.complete_pair("question", "answer one", "answer two")
     assert parse_prometheus_verdict(output) == expected
     assert parse_verdict(verdict) == ("C" if expected == "tie" else expected)
 
@@ -93,6 +97,14 @@ def test_prometheus_position_swap_and_cache(tmp_path: Path) -> None:
         "score_a"
     ] == 1.0
     assert len(prompts) == 2
+
+
+def test_judge_many_reports_progress() -> None:
+    messages = []
+    judge = PairwiseJudge(FakeClient(), max_workers=1, log=messages.append)
+    results = judge.judge_many([("q", "long", "s")] * 11)
+    assert len(results) == 11
+    assert messages == ["  Hakem: 10/11", "  Hakem: 11/11"]
 
 
 def test_run_all_comparisons_uses_configured_local_pairs(tmp_path: Path) -> None:
@@ -184,8 +196,7 @@ def test_notebooks_valid() -> None:
     for file in files:
         nb = nbformat.read(file, as_version=4)
         nbformat.validate(nb)
-        sources = "\n".join(c.source for c in nb.cells if c.cell_type == "code")
-        for line in sources.splitlines():
-            if line.startswith(("from src", "import src")):
-                compile(line, str(file), "exec")
+        for cell in nb.cells:
+            if cell.cell_type == "code":
+                compile(cell.source, str(file), "exec")
         assert json.loads(file.read_text(encoding="utf-8"))["metadata"]["accelerator"] == "GPU"

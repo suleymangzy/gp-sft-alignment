@@ -10,7 +10,7 @@
 | GP evrimi | Veri seçim skoru fonksiyonu evrimi (DEAP); proxy mikro-SFT ile çok sadakatli değerlendirme | `Qwen/Qwen2.5-0.5B` |
 | Hedef SFT | 4-bit QLoRA, 4 model: Rand1k, IFD1k, GP-Top1k, GP-Strat1k | `Qwen/Qwen2.5-3B` |
 | Hizalama | GRPO ve DPO / R-DPO (uzunluk cezalı) | ödül: `Ray2333/GRM-gemma2-2B-rewardmodel-ft` |
-| Değerlendirme | Kayıp eğrileri, uzunluk, D_KL, GPT-4o LC Win-Rate | — |
+| Değerlendirme | Kayıp eğrileri, uzunluk, D_KL, ikili hakem LC Win-Rate | Prometheus-2-7B veya GPT-4o |
 
 ```
 configs/config.yaml   tüm hiperparametreler, yollar, model adları
@@ -95,7 +95,7 @@ python -m src.training.grpo_trainer --resume                 # GRPO (donmuş 4-b
 
 - Eğitim döngüleri TRL yerine özel PyTorch + PEFT döngüleridir (CPU'da küçük modelle test edilebilir); referans politika, SFT adaptörünün dondurulmuş kopyasıdır.
 - R-DPO: sigmoid argümanına `-α(|y_w|-|y_l|)` eklenir (`alignment.r_dpo.alpha`).
-- Değerlendirme: `generation.py` (greedy yanıt, uzunluk, token-level D_KL, VRAM/süre) ve `llm_judge.py` (GPT-4o, (A,B)/(B,A) değişimli, Length-Controlled Win-Rate; sadeleştirilmiş AlpacaEval-tarzı lojistik düzeltme). `OPENAI_API_KEY` gerekir.
+- Değerlendirme: `generation.py` (greedy yanıt, uzunluk, token-level D_KL, VRAM/süre) ve `llm_judge.py` (Prometheus veya GPT-4o, (A,B)/(B,A) değişimli, Length-Controlled Win-Rate; sadeleştirilmiş AlpacaEval-tarzı lojistik düzeltme). `OPENAI_API_KEY` yalnızca GPT-4o için gerekir.
 
 ## Yerel GPU ile Çalıştırma (RTX 4060 Laptop, 8 GB)
 
@@ -120,7 +120,9 @@ python -m src.training.grpo_trainer --resume
 
 > Not: Qwen taban modellerinin Hub adları `Qwen/Qwen2.5-0.5B` ve `Qwen/Qwen2.5-3B`'dir (`-Base` soneki yoktur).
 
-Notebook'lar PyCharm'ın yerel Jupyter çekirdeğiyle (`.venv`) açılır; başlangıç hücresi proje kökünü otomatik bulur.
+Notebook'lar PyCharm'ın yerel Jupyter çekirdeğiyle (`.venv`) açılır; başlangıç hücresi proje kökünü otomatik bulur. Varsayılan hakem `evaluation.judge.backend: prometheus_local` ile seçilen 4-bit Prometheus-2-7B'dir. Model önbellekte yoksa ilk kullanımda internet ve yaklaşık 14,5 GB indirme gerekir. GPT-4o için backend'i `openai` yapın ve `OPENAI_API_KEY` ayarlayın; API kullanımı ücretlidir.
+
+`05_evaluation_and_plots.ipynb` sekiz karşılaştırmayı her iki istem kümesinde ve iki yanıt sıralamasında değerlendirir; yerel GPU'da uzun sürebilir. Ara kararlar önbellekte saklanır. Geçersiz Prometheus çıktıları uyarıyla beraberlik sayılır; çıktı sınırı `evaluation.judge.max_new_tokens` ile ayarlanır.
 
 ## Notebook Çalıştırma Sırası
 
@@ -129,6 +131,6 @@ Notebook'lar PyCharm'ın yerel Jupyter çekirdeğiyle (`.venv`) açılır; başl
 3. `02_gp_evolution.ipynb` — GP evrimi, Pareto diz noktası, seçilen 1k setler
 4. `03_sft_comparison_3b.ipynb` — 4 SFT modelinin eğitimi ve kıyaslaması
 5. `04_alignment_grpo_dpo.ipynb` — GRPO vs. DPO/R-DPO
-6. `05_evaluation_and_plots.ipynb` — metrikler, GPT-4o LC Win-Rate, grafikler
+6. `05_evaluation_and_plots.ipynb` — metrikler, hakem LC Win-Rate, grafikler
 
 > Her notebook `src/` modüllerini içe aktarır, tabloları (`.csv/.json`) ve grafikleri (300 DPI `.png`) `outputs/` altına yazar. Süreç kesilirse aynı hücreyi yeniden çalıştırın: tamamlanan adımlar atlanır, yarım kalanlar checkpoint'ten (`resume=True`) devam eder.

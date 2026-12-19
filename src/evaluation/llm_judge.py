@@ -18,6 +18,7 @@ import json
 import re
 import threading
 import time
+import warnings
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -127,7 +128,7 @@ class LocalPrometheusJudge:
         self,
         model_id: str = "prometheus-eval/prometheus-7b-v2.0",
         load_in_4bit: bool = True,
-        max_new_tokens: int = 256,
+        max_new_tokens: int = 768,
         generate: Callable[[str], str] | None = None,
     ) -> None:
         self.model_id = model_id
@@ -182,6 +183,12 @@ class LocalPrometheusJudge:
             generate = self._generate if self._generate is not None else self._generate_response
             text = generate(formatted)
         verdict = parse_prometheus_verdict(text)
+        if verdict == "tie":
+            warnings.warn(
+                "Prometheus produced no valid [RESULT] A/B verdict; treating it as a tie. "
+                "The output may have reached max_new_tokens.",
+                stacklevel=2,
+            )
         return f"[[{verdict if verdict != 'tie' else 'C'}]]"
 
 
@@ -202,12 +209,13 @@ class PairwiseJudge:
 
     def __init__(
         self, client: ChatClient | LocalPrometheusJudge, cache_path: str | Path | None = None,
-        max_workers: int = 8,
+        max_workers: int = 8, log: Callable[[str], Any] | None = None,
     ) -> None:
         """``cache_path`` stores raw verdicts so that reruns are free."""
         self.client = client
         self.cache_path = Path(cache_path) if cache_path else None
         self.max_workers = max_workers
+        self.log = log
         self._lock = threading.Lock()
         self._cache: dict[str, str] = {}
         if self.cache_path and self.cache_path.exists():
@@ -251,7 +259,12 @@ class PairwiseJudge:
     ) -> list[dict[str, Any]]:
         """Judge ``(prompt, answer_a, answer_b)`` items in parallel."""
         with ThreadPoolExecutor(self.max_workers) as pool:
-            return list(pool.map(lambda t: self.judge_pair(*t), items))
+            results = []
+            for result in pool.map(lambda t: self.judge_pair(*t), items):
+                results.append(result)
+                if self.log and (len(results) % 10 == 0 or len(results) == len(items)):
+                    self.log(f"  Hakem: {len(results)}/{len(items)}")
+            return results
 
 
 def length_controlled_win_rate(
@@ -360,7 +373,7 @@ def run_all_comparisons(
         model_hash = hashlib.sha256(client.model_id.encode("utf-8")).hexdigest()[:12]
         cache_name = f"judge_cache_prometheus_{model_hash}.jsonl"
     judge = PairwiseJudge(
-        client, config.tables_dir / cache_name, int(ev["judge_max_workers"])
+        client, config.tables_dir / cache_name, int(ev["judge_max_workers"]), log=log
     )
     summaries, frames = [], []
     pairs = judge_config["pairs"] if "pairs" in judge_config else ev["comparisons"]
@@ -370,6 +383,7 @@ def run_all_comparisons(
             if not ga or not gb:
                 log(f"atlandı (üretim yok): {name_a} vs {name_b} [{prompt_set}]")
                 continue
+            log(f"başlıyor: {name_a} vs {name_b} [{prompt_set}]")
             summary, frame = compare_models(judge, name_a, name_b, ga, gb, prompt_set)
             log(f"{name_a} vs {name_b} [{prompt_set}] win={summary['win_rate']:.1f} "
                 f"lc={summary['lc_win_rate']:.1f}")

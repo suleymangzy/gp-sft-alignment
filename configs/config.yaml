@@ -112,7 +112,7 @@ evaluation:
     backend: prometheus_local  # prometheus_local veya openai
     local_model_id: prometheus-eval/prometheus-7b-v2.0
     load_in_4bit: true
-    max_new_tokens: 256
+    max_new_tokens: 768
     pairs:
       - [Model_SFT-GP-Strat1k, Model_SFT-Rand1k]
       - [Model_SFT-GP-Strat1k, Model_SFT-IFD1k]
